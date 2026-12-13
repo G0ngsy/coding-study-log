@@ -4,6 +4,8 @@
 
 V1: 매일 30분 학습 기록, 아카이브, 오답 노트, 검색, 기본 통계 및 반응형 UI.
 
+공개 앱: https://coding-study-log.vercel.app · [무료 배포 및 검증 현황](docs/deployment.md)
+
 - [V1 기획서](docs/v1-plan.md)
 - [디자인 가이드](docs/design-guide.md)
 - [데이터 설계](docs/database.md)

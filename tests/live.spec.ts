@@ -55,6 +55,11 @@ test("live Supabase: password login, two-device persistence, feedback, immutable
   const anonResult = await anonymous.from("learning_states").select("user_id");
   expect(anonResult.error?.code).toBe("42501");
   await login(page, alice);
+  expect(
+    await page.evaluate(
+      () => document.documentElement.scrollWidth <= window.innerWidth,
+    ),
+  ).toBe(true);
   await fill(page, "fictional live initial");
   await page.getByRole("button", { name: "임시 저장", exact: true }).click();
   await expect(
