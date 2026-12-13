@@ -37,13 +37,15 @@ npm run test:live
 
 실제 테스트 계정 파일이 별도로 준비된 경우에만 실행하며, 공개 API 응답을 가로채지 않는다.
 
-## 회원가입 인증 메일 복귀 주소 (설정 대기)
+## 회원가입 인증 메일 복귀 주소 (설정 완료)
 
-Supabase → Authentication → URL Configuration에서 다음을 설정해야 한다.
+Supabase → Authentication → URL Configuration에서 다음 값을 저장하고 확인했다.
 
 - Site URL: `https://coding-study-log.vercel.app`
 - Redirect URL: `https://coding-study-log.vercel.app/study`
-- 로컬 개발용으로 `http://localhost:3000/study`를 유지할 수 있다.
+- 로컬 개발용 Redirect URL: `http://localhost:3000/study`
 
-이 항목은 현재 연결 도구가 변경 기능을 제공하지 않아 대시보드 로그인 후 설정한다.
-기존 인증된 계정의 로그인·저장은 검증됐지만, 새 회원의 실제 메일 수신은 별도 확인이 필요하다.
+대시보드에서 Site URL 저장 완료와 Redirect URL 2개가 등록된 상태를 확인했다.
+앱의 회원가입 요청도 `window.location.origin + '/study'`를 전달하므로, 배포 앱에서
+새로 요청한 인증 메일은 배포된 학습 화면으로 돌아오도록 구성됐다.
+설정 확인을 위해 개인 이메일을 전송하거나 읽지는 않았다. 새 회원의 실제 메일 수신은 별도 확인이 필요하다.
