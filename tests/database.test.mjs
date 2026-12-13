@@ -12,7 +12,7 @@ test("PostgreSQL: owner RLS, CAS conflicts, immutable answers, validation and de
     await db.exec(
       await readFile(
         new URL(
-          "../supabase/migrations/202612130001_learning_sync.sql",
+          "../supabase/migrations/20261213022717_learning_sync.sql",
           import.meta.url,
         ),
         "utf8",
