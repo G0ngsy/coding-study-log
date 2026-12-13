@@ -1,134 +1,432 @@
 "use client";
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import { Heading } from "@/components/ui";
-type Tab = "개념" | "문제" | "코드" | "결과";
+import { AttemptHistory } from "@/components/attempt-history";
+import {
+  lesson,
+  questions,
+  newDraft,
+  emptyAnswers,
+  submitDraft,
+  validateDraft,
+  type Draft,
+  type LearningState,
+} from "@/lib/learning";
+import { useLearning } from "@/lib/use-learning";
+const stages = [
+  "개념 학습 · 5분",
+  "결과 예측 · 5분",
+  "직접 작성 · 15분",
+  "복습·면접 · 5분",
+  "평가·피드백",
+  "재도전·추가 복습",
+];
 export default function Study() {
-  const [tab, setTab] = useState<Tab>("개념");
-  const [code, setCode] = useState("# 1부터 3까지의 합을 구해보세요.\n");
-  const [attempts, setAttempts] = useState<string[]>([]);
-  const [hint, setHint] = useState(false);
+  const store = useLearning();
+  const [generation, setGeneration] = useState(0);
   return (
     <>
-      <Heading
-        eyebrow="DAY 03 · PYTHON · 30 MIN"
-        title="반복문으로 데이터 다루기"
-      >
-        개념 5분 → 결과 예측 5분 → 직접 작성 15분 → 복습 5분
+      <Heading eyebrow="PYTHON · DAILY 30 MIN" title={lesson.title}>
+        문제 아래에 답안을 작성하고, 오늘의 배움을 기록하세요.
       </Heading>
-      <div className="mobile-tabs" role="tablist" aria-label="학습 영역">
-        {(["개념", "문제", "코드", "결과"] as Tab[]).map((t) => (
-          <button
-            key={t}
-            role="tab"
-            aria-selected={tab === t}
-            onClick={() => setTab(t)}
-          >
-            {t}
-          </button>
-        ))}
-      </div>
-      <div className="study-grid">
-        <section
-          className={`card study-panel ${tab === "개념" ? "selected" : ""}`}
-        >
-          <p className="eyebrow">01 / CONCEPT</p>
-          <h2>반복되는 일을 간결하게</h2>
-          <p>
-            for 문은 여러 값을 하나씩 꺼내 같은 작업을 수행해요. 합계를 구할
-            때는 반복 전에 변수를 초기화해요.
-          </p>
-          <h3>별도 참고 예제</h3>
-          <pre>
-            <code>
-              {
-                'colors = ["green", "white"]\nfor color in colors:\n    print(color)'
-              }
-            </code>
-          </pre>
-          <p>예제 출력</p>
-          <pre>green{"\n"}white</pre>
-        </section>
-        <section
-          className={`card study-panel ${tab === "문제" ? "selected" : ""}`}
-        >
-          <p className="eyebrow">02 / PRACTICE</p>
-          <h2>숫자의 합 구하기</h2>
-          <p>입력: numbers = [1, 2, 3]</p>
-          <p>변수 total을 초기화하고 for 문으로 합계를 구한 뒤 출력하세요.</p>
-          <p>예상 출력: 6</p>
-          <button
-            className="secondary"
-            onClick={() => setHint(!hint)}
-            aria-expanded={hint}
-          >
-            힌트 {hint ? "닫기" : "보기"}
-          </button>
-          {hint && <p>total의 시작 값을 0으로 설정하세요.</p>}
-          <hr />
-          <h3>결과 예측 · 복습</h3>
-          <pre>
-            {"value = 2\nfor n in [1, 3]:\n    value += n\nprint(value)"}
-          </pre>
-          <label>
-            예측한 결과
-            <input placeholder="직접 생각한 값을 적어보세요" />
-          </label>
-          <p className="muted">
-            결과 예측의 정답은 이 초기 UI에서 제공하지 않아요.
-          </p>
-        </section>
-        <section
-          className={`card study-panel ${tab === "코드" ? "selected" : ""}`}
-        >
-          <p className="eyebrow">03 / YOUR CODE</p>
-          <h2>직접 작성하기</h2>
-          <label htmlFor="code">Python 답안</label>
-          <textarea
-            id="code"
-            spellCheck={false}
-            value={code}
-            onChange={(e) => setCode(e.target.value)}
+      <p className="notice">
+        이 기기의 브라우저에 저장됩니다. 새로고침 후 복원되지만 브라우저 데이터
+        삭제 시 사라집니다. 로그인·서버 동기화는 아직 연결되지 않았어요.
+      </p>
+      {store.error && (
+        <p role="alert" className="notice">
+          {store.error}
+        </p>
+      )}
+      {!store.ready ? (
+        <p role="status">저장한 학습을 불러오는 중…</p>
+      ) : (
+        !store.error && (
+          <StudyForm
+            key={generation}
+            state={store.state}
+            save={(next) => {
+              store.save(next);
+              setGeneration((n) => n + 1);
+            }}
           />
+        )
+      )}
+    </>
+  );
+}
+function StudyForm({
+  state,
+  save: commit,
+}: {
+  state: LearningState;
+  save: (s: LearningState) => void;
+}) {
+  const [baseRevision] = useState(state.revision);
+  const conflicted = baseRevision !== state.revision;
+  function save(next: LearningState) {
+    if (conflicted)
+      throw new Error(
+        "다른 탭에서 기록이 변경됐습니다. 작성 중인 답안을 복사한 뒤 새로고침해주세요. 기존 기록은 덮어쓰지 않았습니다.",
+      );
+    commit(next);
+  }
+  const [draft, setDraft] = useState<Draft>(state.draft ?? newDraft());
+  const [hints, setHints] = useState<Record<string, number>>({});
+  const [message, setMessage] = useState("");
+  const [confirm, setConfirm] = useState(false);
+  const [discard, setDiscard] = useState(false);
+  const [dirty, setDirty] = useState(false);
+  useEffect(() => {
+    if (!dirty) return;
+    function warn(event: BeforeUnloadEvent) {
+      event.preventDefault();
+    }
+    window.addEventListener("beforeunload", warn);
+    return () => window.removeEventListener("beforeunload", warn);
+  }, [dirty]);
+  const [recordId, setRecordId] = useState(state.records[0]?.id ?? "");
+  const record = state.records.find((r) => r.id === recordId);
+  const alreadySubmitted = state.records.some(
+    (r) => r.date === draft.date && r.lessonId === lesson.id,
+  );
+  function update(patch: Partial<Draft>) {
+    setDraft({ ...draft, ...patch });
+    setDirty(true);
+    setConfirm(false);
+    setMessage("");
+  }
+  function persist(submit: boolean) {
+    try {
+      save(
+        submit
+          ? submitDraft(
+              state,
+              draft,
+              crypto.randomUUID(),
+              new Date().toISOString(),
+            )
+          : {
+              ...state,
+              draft: { ...draft, savedAt: new Date().toISOString() },
+            },
+      );
+    } catch (e) {
+      setMessage(e instanceof Error ? e.message : "저장에 실패했습니다.");
+      setConfirm(false);
+    }
+  }
+  function retry(type: "retry" | "review") {
+    if (!record) return;
+    try {
+      save({
+        ...state,
+        draft: {
+          ...newDraft(),
+          date: record.date,
+          type,
+          answers: emptyAnswers(),
+        },
+      });
+    } catch (e) {
+      setMessage((e as Error).message);
+    }
+  }
+  return (
+    <>
+      {conflicted && (
+        <p role="alert" className="notice">
+          다른 탭에서 기록이 변경됐습니다. 입력 중인 답안은 유지했습니다. 내용을
+          복사한 뒤 새로고침해주세요.
+        </p>
+      )}
+      <nav className="stage-nav" aria-label="학습 단계">
+        {stages.map((s, i) => (
+          <a key={s} href={`#stage-${i + 1}`}>
+            {i + 1}. {s}
+          </a>
+        ))}
+      </nav>
+      <div className="card">
+        <div className="filters">
+          <label>
+            학습 날짜
+            <input
+              type="date"
+              value={draft.date}
+              disabled={draft.type !== "initial"}
+              onChange={(e) => update({ date: e.target.value })}
+            />
+          </label>
+          <label>
+            실제 학습 시간 (분·선택)
+            <input
+              type="number"
+              min="1"
+              max="1440"
+              value={draft.minutes}
+              onChange={(e) => update({ minutes: e.target.value })}
+            />
+          </label>
+        </div>
+        <p className="muted">
+          {draft.type === "initial"
+            ? "최초 학습"
+            : draft.type === "retry"
+              ? "오답 재도전"
+              : "추가 복습"}{" "}
+          · {Object.values(draft.answers).filter((a) => a.trim()).length}/
+          {questions.length}문제 작성 ·{" "}
+          {dirty
+            ? "저장하지 않은 변경사항이 있어요."
+            : state.draft?.savedAt
+              ? `임시 저장됨: ${new Date(state.draft.savedAt).toLocaleString("ko-KR")}`
+              : "임시 저장하거나 전체 제출하면 이 브라우저에 보관됩니다."}
+        </p>
+        <p className="muted">
+          시간 미입력은 0분으로 추정하지 않습니다. 재도전은 원본 날짜에 연결되며
+          최초 기록의 시간은 보존됩니다.
+        </p>
+      </div>
+      <section id="stage-1" className="card">
+        <p className="eyebrow">01 / CONCEPT · 5 MIN</p>
+        <h2>반복과 조건을 함께 사용하기</h2>
+        <p>
+          for는 값을 하나씩 꺼내고, if는 조건에 맞는 경우만 실행해요. 합계
+          변수는 반복 전에 한 번 초기화합니다.
+        </p>
+        <h3>별도 참고 예제</h3>
+        <pre>
+          {
+            'colors = ["green", "white"]\nfor color in colors:\n    print(color)'
+          }
+        </pre>
+        <p>참고 예제 출력</p>
+        <pre>{"green\nwhite"}</pre>
+      </section>
+      {[2, 3, 4].map((stage) => (
+        <section key={stage} id={`stage-${stage}`} className="card">
+          <p className="eyebrow">
+            0{stage} / {stages[stage - 1]}
+          </p>
+          <h2>
+            {stage === 2
+              ? "출력 결과를 먼저 생각해보기"
+              : stage === 3
+                ? "직접 코드로 풀어보기"
+                : "설명할 수 있으면 내 것이 돼요"}
+          </h2>
+          {questions
+            .filter((q) => q.stage === stage)
+            .map((q) => (
+              <article className="question-card" key={q.id}>
+                <h3>{q.title}</h3>
+                <p>{q.prompt}</p>
+                {q.code && (
+                  <pre>
+                    <code>{q.code}</code>
+                  </pre>
+                )}
+                <label htmlFor={q.id}>
+                  {q.id === "write" ? "Python 코드 답안" : "나의 답안"}
+                </label>
+                <textarea
+                  id={q.id}
+                  spellCheck={false}
+                  className={q.id === "write" ? "code-answer" : ""}
+                  value={draft.answers[q.id]}
+                  onChange={(e) =>
+                    update({
+                      answers: { ...draft.answers, [q.id]: e.target.value },
+                    })
+                  }
+                />
+                <div className="actions">
+                  <button
+                    className="secondary"
+                    onClick={() =>
+                      setHints({
+                        ...hints,
+                        [q.id]: Math.min(
+                          (hints[q.id] ?? 0) + 1,
+                          q.hints.length,
+                        ),
+                      })
+                    }
+                    disabled={hints[q.id] === q.hints.length}
+                    aria-controls={`${q.id}-hints`}
+                  >
+                    힌트{" "}
+                    {(hints[q.id] ?? 0) + 1 > q.hints.length
+                      ? "모두 확인함"
+                      : `${(hints[q.id] ?? 0) + 1} 보기`}
+                  </button>
+                </div>
+                <ol id={`${q.id}-hints`}>
+                  {q.hints.slice(0, hints[q.id] ?? 0).map((h) => (
+                    <li key={h}>{h}</li>
+                  ))}
+                </ol>
+              </article>
+            ))}
+          {stage === 4 && (
+            <label>
+              오늘의 학습 메모
+              <textarea
+                value={draft.notes}
+                onChange={(e) => update({ notes: e.target.value })}
+              />
+            </label>
+          )}
+        </section>
+      ))}
+      <div className="card submit-bar">
+        <h2>오늘의 답안 마무리</h2>
+        <p>
+          임시 저장은 미작성 상태에서도 가능합니다. 전체 제출 후 답안은
+          보존되고, 참고 답안과 수동 평가 화면이 열립니다.
+        </p>
+        {alreadySubmitted && draft.type === "initial" && (
+          <p className="notice">
+            이 날짜에는 제출한 기록이 있어요. 아래 6단계에서 재도전을 시작하거나
+            다른 학습 날짜를 선택하세요.
+          </p>
+        )}
+        <div className="actions">
+          <button className="secondary" onClick={() => persist(false)}>
+            임시 저장
+          </button>
           <button
             className="button"
-            disabled={!code.trim()}
+            disabled={alreadySubmitted && draft.type === "initial"}
             onClick={() => {
-              setAttempts([...attempts, code]);
-              setTab("결과");
+              const error = validateDraft(draft);
+              if (error) {
+                setMessage(error);
+                setConfirm(false);
+              } else {
+                setMessage("");
+                setConfirm(true);
+              }
             }}
           >
-            답안 임시 저장
+            전체 답안 제출
           </button>
-          <p className="muted">
-            이 화면에만 보관됩니다. 이동·새로고침하면 사라져요.
-          </p>
-        </section>
-        <section
-          className={`card study-panel ${tab === "결과" ? "selected" : ""}`}
-        >
-          <p className="eyebrow">04 / REFLECTION</p>
-          <h2>저장한 답안과 복습</h2>
-          <p role="status">
-            {attempts.length
-              ? `${attempts.length}개 답안을 임시 보관 중입니다.`
-              : "아직 저장한 답안이 없어요."}
-          </p>
-          {attempts.map((a, i) => (
-            <details key={i} open={i === attempts.length - 1}>
-              <summary>{i === 0 ? "최초 답안" : `재도전 ${i}`}</summary>
-              <pre>{a}</pre>
-            </details>
-          ))}
-          <p className="notice">
-            코드 실행과 자동 채점은 제공하지 않습니다. 저장된 실행 결과·피드백도
-            아직 없어요.
-          </p>
-          <label>
-            오늘의 복습 메모
-            <textarea placeholder="어떤 개념을 더 연습하고 싶나요? (임시 메모)" />
-          </label>
-        </section>
+          {(state.draft || dirty) && (
+            <button className="secondary" onClick={() => setDiscard(true)}>
+              임시 답안 버리기
+            </button>
+          )}
+        </div>
+        {discard && (
+          <div className="notice">
+            <p>
+              작성 중인 임시 답안을 버릴까요? 이미 제출한 이력은 보존됩니다.
+            </p>
+            <div className="actions">
+              <button
+                className="secondary"
+                onClick={() => {
+                  try {
+                    save({ ...state, draft: null });
+                  } catch (e) {
+                    setMessage((e as Error).message);
+                  }
+                }}
+              >
+                임시 답안 삭제 확정
+              </button>
+              <button className="secondary" onClick={() => setDiscard(false)}>
+                임시 답안 유지
+              </button>
+            </div>
+          </div>
+        )}
+        {confirm && (
+          <div className="notice">
+            <p>
+              5문제의 답안을 확정할까요? 제출 후 원본 답안은 수정하지 않고
+              재도전으로 남깁니다.
+            </p>
+            <div className="actions">
+              <button className="button" onClick={() => persist(true)}>
+                제출 확정
+              </button>
+              <button className="secondary" onClick={() => setConfirm(false)}>
+                계속 작성
+              </button>
+            </div>
+          </div>
+        )}
+        <p role="status">{message}</p>
       </div>
+      <section id="stage-5" className="card">
+        <p className="eyebrow">05 / FEEDBACK</p>
+        <h2>수동 평가 및 피드백</h2>
+        <p>
+          코드를 실행하거나 자동 채점하지 않습니다. 참고 답안과 기준을 읽고
+          문제별 평가·점수·피드백을 직접 기록하세요.
+        </p>
+        {state.records.length > 0 && (
+          <label>
+            제출 기록 선택
+            <select
+              value={recordId}
+              onChange={(e) => setRecordId(e.target.value)}
+            >
+              {state.records.map((r) => (
+                <option key={r.id} value={r.id}>
+                  {r.date} · {lesson.title}
+                </option>
+              ))}
+            </select>
+          </label>
+        )}
+        {record ? (
+          <AttemptHistory
+            record={record}
+            state={state}
+            save={save}
+            editable={!dirty}
+          />
+        ) : (
+          <p className="notice">
+            아직 제출한 답안이 없습니다. 제출 전에는 참고 답안을 표시하지
+            않습니다.
+          </p>
+        )}
+        {dirty && (
+          <p className="muted">
+            작성 중인 답안을 임시 저장하면 기존 기록의 평가를 수정할 수 있어요.
+          </p>
+        )}
+      </section>
+      <section id="stage-6" className="card">
+        <p className="eyebrow">06 / RETRY & REVIEW</p>
+        <h2>다시 풀고, 더 단단하게</h2>
+        <p>최초 제출과 각 재도전의 답안·평가는 따로 보존됩니다.</p>
+        <div className="actions">
+          <button
+            className="button"
+            disabled={!record || dirty || !!state.draft}
+            onClick={() => retry("retry")}
+          >
+            오답 재도전 시작
+          </button>
+          <button
+            className="secondary"
+            disabled={!record || dirty || !!state.draft}
+            onClick={() => retry("review")}
+          >
+            추가 복습 시작
+          </button>
+        </div>
+        {state.draft && (
+          <p className="muted">
+            기존 임시 답안을 제출한 뒤 새 재도전을 시작할 수 있습니다.
+          </p>
+        )}
+      </section>
     </>
   );
 }

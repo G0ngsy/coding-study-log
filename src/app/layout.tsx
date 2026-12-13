@@ -8,7 +8,7 @@ export const metadata: Metadata = {
     template: "%s · 학습 공간",
   },
   description:
-    "매일 조금씩 배우고 기록하는 코딩 학습 공간. 가상 데이터 UI 데모.",
+    "매일 조금씩 배우고 기록하는 코딩 학습 공간. 브라우저에 보관하는 학습 기록.",
 };
 export default function RootLayout({
   children,
@@ -41,13 +41,14 @@ export default function RootLayout({
         <div className="workspace">
           <header className="topbar">
             <span>개인 코딩 학습 기록</span>
-            <span className="badge">가상 데이터 데모</span>
+            <span className="badge">브라우저 로컬 저장</span>
           </header>
           <main id="main" tabIndex={-1}>
             {children}
           </main>
           <footer>
-            모든 기록과 답안은 가상 예시입니다. · 계정 및 서버 저장 미연동
+            학습 콘텐츠는 예시입니다. 입력한 답안은 이 브라우저에만 저장됩니다.
+            · 계정 및 서버 동기화 미연결
           </footer>
         </div>
       </body>
