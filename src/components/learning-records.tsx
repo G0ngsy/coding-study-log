@@ -9,7 +9,7 @@ export function LearningRecords({
 }: {
   mode: "home" | "archive" | "mistakes" | "growth";
 }) {
-  const { state, ready, error, save } = useLearning();
+  const { state, ready, error, save, cloud } = useLearning();
   const [query, setQuery] = useState("");
   const [language, setLanguage] = useState("전체");
   const [date, setDate] = useState("");
@@ -63,8 +63,9 @@ export function LearningRecords({
   return (
     <>
       <p className="notice">
-        현재 기록은 이 브라우저에만 저장됩니다. 로그인·기기 간 동기화는
-        미연결입니다.
+        {cloud
+          ? "현재 계정의 서버 기록입니다. 다른 기기에서 저장한 내용은 다시 열거나 최신 기록 확인을 누르면 반영됩니다."
+          : "현재 기록은 이 브라우저에만 저장됩니다. Supabase 연결 전에는 기기 간 동기화를 사용할 수 없습니다."}
       </p>
       <p role="status">{message}</p>
       {(mode === "home" || mode === "growth") && (
@@ -222,9 +223,9 @@ export function LearningRecords({
               <div className="actions">
                 <button
                   className="secondary"
-                  onClick={() => {
+                  onClick={async () => {
                     try {
-                      save({
+                      await save({
                         ...state,
                         records: state.records.map((item) =>
                           item.id !== r.id
@@ -323,7 +324,7 @@ export function LearningRecords({
                 {mode === "archive" && (
                   <>
                     <form
-                      onSubmit={(e) => {
+                      onSubmit={async (e) => {
                         e.preventDefault();
                         const data = new FormData(e.currentTarget);
                         const value = String(data.get("minutes"));
@@ -337,7 +338,7 @@ export function LearningRecords({
                           return;
                         }
                         try {
-                          save({
+                          await save({
                             ...state,
                             records: state.records.map((item) =>
                               item.id === r.id
@@ -385,13 +386,13 @@ export function LearningRecords({
                         </p>
                         <button
                           className="secondary danger"
-                          onClick={() => {
+                          onClick={async () => {
                             try {
                               if (state.draft?.date === r.date)
                                 throw new Error(
                                   "이 날짜의 임시 답안이 있습니다. 먼저 제출해주세요.",
                                 );
-                              save({
+                              await save({
                                 ...state,
                                 records: state.records.filter(
                                   (item) => item.id !== r.id,

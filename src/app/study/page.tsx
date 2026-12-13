@@ -30,8 +30,9 @@ export default function Study() {
         문제 아래에 답안을 작성하고, 오늘의 배움을 기록하세요.
       </Heading>
       <p className="notice">
-        이 기기의 브라우저에 저장됩니다. 새로고침 후 복원되지만 브라우저 데이터
-        삭제 시 사라집니다. 로그인·서버 동기화는 아직 연결되지 않았어요.
+        {store.cloud
+          ? "계정에 저장됩니다. 임시 저장 또는 전체 제출 후 다른 기기에서 같은 계정으로 로그인해 이어갈 수 있어요."
+          : "이 기기의 브라우저에 저장됩니다. Supabase 연결 전에는 기기 간 동기화를 사용할 수 없습니다."}
       </p>
       {store.error && (
         <p role="alert" className="notice">
@@ -45,8 +46,8 @@ export default function Study() {
           <StudyForm
             key={generation}
             state={store.state}
-            save={(next) => {
-              store.save(next);
+            save={async (next) => {
+              await store.save(next);
               setGeneration((n) => n + 1);
             }}
           />
@@ -60,16 +61,16 @@ function StudyForm({
   save: commit,
 }: {
   state: LearningState;
-  save: (s: LearningState) => void;
+  save: (s: LearningState) => Promise<void>;
 }) {
   const [baseRevision] = useState(state.revision);
   const conflicted = baseRevision !== state.revision;
-  function save(next: LearningState) {
+  async function save(next: LearningState) {
     if (conflicted)
       throw new Error(
         "다른 탭에서 기록이 변경됐습니다. 작성 중인 답안을 복사한 뒤 새로고침해주세요. 기존 기록은 덮어쓰지 않았습니다.",
       );
-    commit(next);
+    await commit(next);
   }
   const [draft, setDraft] = useState<Draft>(state.draft ?? newDraft());
   const [hints, setHints] = useState<Record<string, number>>({});
@@ -96,9 +97,9 @@ function StudyForm({
     setConfirm(false);
     setMessage("");
   }
-  function persist(submit: boolean) {
+  async function persist(submit: boolean) {
     try {
-      save(
+      await save(
         submit
           ? submitDraft(
               state,
@@ -116,10 +117,10 @@ function StudyForm({
       setConfirm(false);
     }
   }
-  function retry(type: "retry" | "review") {
+  async function retry(type: "retry" | "review") {
     if (!record) return;
     try {
-      save({
+      await save({
         ...state,
         draft: {
           ...newDraft(),
@@ -181,7 +182,7 @@ function StudyForm({
             ? "저장하지 않은 변경사항이 있어요."
             : state.draft?.savedAt
               ? `임시 저장됨: ${new Date(state.draft.savedAt).toLocaleString("ko-KR")}`
-              : "임시 저장하거나 전체 제출하면 이 브라우저에 보관됩니다."}
+              : "임시 저장하거나 전체 제출하면 기록이 보관됩니다."}
         </p>
         <p className="muted">
           시간 미입력은 0분으로 추정하지 않습니다. 재도전은 원본 날짜에 연결되며
@@ -299,7 +300,7 @@ function StudyForm({
           <button
             className="button"
             disabled={alreadySubmitted && draft.type === "initial"}
-            onClick={() => {
+            onClick={async () => {
               const error = validateDraft(draft);
               if (error) {
                 setMessage(error);
@@ -326,9 +327,9 @@ function StudyForm({
             <div className="actions">
               <button
                 className="secondary"
-                onClick={() => {
+                onClick={async () => {
                   try {
-                    save({ ...state, draft: null });
+                    await save({ ...state, draft: null });
                   } catch (e) {
                     setMessage((e as Error).message);
                   }

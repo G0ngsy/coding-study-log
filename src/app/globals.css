@@ -807,3 +807,42 @@ section[id] {
     grid-template-columns: 1fr;
   }
 }
+.learning-fieldset {
+  border: 0;
+  margin: 0;
+  padding: 0;
+  min-width: 0;
+}
+.auth-card {
+  max-width: 520px;
+  margin: 40px auto;
+}
+.auth-card h1 {
+  font-size: 26px;
+}
+.auth-card > p {
+  margin: 16px 0;
+}
+.auth-card fieldset {
+  border: 0;
+  padding: 0;
+  margin: 24px 0;
+}
+.account-bar {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 16px;
+  flex-wrap: wrap;
+  background: #eaf3ed;
+  padding: 16px 20px;
+  border-radius: 10px;
+  margin-bottom: 20px;
+}
+.account-bar > span {
+  font-size: 12px;
+  overflow-wrap: anywhere;
+}
+.learning-fieldset:disabled {
+  opacity: 0.75;
+}

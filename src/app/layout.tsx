@@ -1,3 +1,4 @@
+import { LearningProvider } from "@/components/learning-provider";
 import Link from "next/link";
 import type { Metadata } from "next";
 import { Navigation } from "@/components/navigation";
@@ -41,14 +42,14 @@ export default function RootLayout({
         <div className="workspace">
           <header className="topbar">
             <span>개인 코딩 학습 기록</span>
-            <span className="badge">브라우저 로컬 저장</span>
+            <span className="badge">개인 학습 공간</span>
           </header>
           <main id="main" tabIndex={-1}>
-            {children}
+            <LearningProvider>{children}</LearningProvider>
           </main>
           <footer>
-            학습 콘텐츠는 예시입니다. 입력한 답안은 이 브라우저에만 저장됩니다.
-            · 계정 및 서버 동기화 미연결
+            학습 콘텐츠는 예시입니다. 계정으로 로그인하면 서버에 저장됩니다. ·
+            코드 실행 및 자동 채점 미제공
           </footer>
         </div>
       </body>

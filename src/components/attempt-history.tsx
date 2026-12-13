@@ -20,11 +20,11 @@ export function AttemptHistory({
 }: {
   record: StudyRecord;
   state: LearningState;
-  save: (s: LearningState) => void;
+  save: (s: LearningState) => Promise<void>;
   editable?: boolean;
 }) {
   const [message, setMessage] = useState("");
-  function evaluate(
+  async function evaluate(
     e: React.FormEvent<HTMLFormElement>,
     attemptId: string,
     qid: QuestionId,
@@ -48,7 +48,7 @@ export function AttemptHistory({
       resolved: data.get("resolved") === "on",
     };
     try {
-      save({
+      await save({
         ...state,
         records: state.records.map((r) =>
           r.id !== record.id
