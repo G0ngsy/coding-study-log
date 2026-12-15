@@ -1,6 +1,8 @@
 import { test, expect, type BrowserContext, type Page } from "@playwright/test";
 import {
   emptyState,
+  defaultLesson,
+  today,
   newDraft,
   questions,
   type LearningState,
@@ -280,4 +282,103 @@ test("submitted answers, feedback and retry history survive a separate device lo
   await device.goto("/mistakes");
   await expect(device.getByText("오답 원인: fictional cause")).toBeVisible();
   await other.close();
+});
+
+test("guest can import, restore and submit without server writes; login migration is explicit", async ({
+  page,
+  context,
+  browser,
+}) => {
+  const mock = backend();
+  await mock.install(context);
+  let serverWrites = 0;
+  page.on("request", (req) => {
+    if (req.url().includes("/rest/v1/") && req.method() === "POST")
+      serverWrites++;
+  });
+  await page.goto("/materials");
+  await page
+    .getByRole("button", { name: "로그인 없이 시작하기", exact: true })
+    .click();
+  await expect(
+    page.getByText("로그인 없이 이용 중 · 이 브라우저에 저장"),
+  ).toBeVisible();
+  const { id: ignored, ...content } = defaultLesson;
+  void ignored;
+  await page
+    .getByLabel("학습 자료 JSON", { exact: true })
+    .fill(
+      JSON.stringify({
+        format: "coding-study-log/v1",
+        lessons: [
+          { ...content, date: today(), title: "Fictional guest lesson" },
+        ],
+      }),
+    );
+  await page
+    .getByRole("button", { name: "미리보기 확인", exact: true })
+    .click();
+  await page.getByRole("checkbox").check();
+  await page
+    .getByRole("button", { name: "학습 자료 일괄 등록", exact: true })
+    .click();
+  await expect(
+    page
+      .getByRole("status")
+      .filter({ hasText: "1일의 학습 자료를 등록했습니다." }),
+  ).toBeVisible();
+  await page.goto("/");
+  await page
+    .getByRole("region", { name: "오늘의 학습" })
+    .getByRole("link")
+    .click();
+  for (const q of questions)
+    await page.locator(`#${q.id}`).fill("fictional guest " + q.id);
+  await page.getByRole("button", { name: "임시 저장", exact: true }).click();
+  await page.reload();
+  await expect(page.locator("#write")).toHaveValue("fictional guest write");
+  await page
+    .getByRole("button", { name: "전체 답안 제출", exact: true })
+    .click();
+  await page.getByRole("button", { name: "제출 확정", exact: true }).click();
+  await expect(page.locator("#stage-5 summary")).toHaveCount(1);
+  expect(serverWrites).toBe(0);
+  expect(mock.records.size).toBe(0);
+  const other = await browser.newContext();
+  await mock.install(other);
+  const device = await other.newPage();
+  await device.goto("/materials");
+  await device
+    .getByRole("button", { name: "로그인 없이 시작하기", exact: true })
+    .click();
+  await expect(device.getByText("Fictional guest lesson")).toHaveCount(0);
+  await other.close();
+  await page
+    .getByRole("button", { name: "계정으로 로그인", exact: true })
+    .click();
+  await login(page);
+  await expect(page.locator("#stage-5 summary")).toHaveCount(0);
+  expect(mock.records.size).toBe(0);
+  await page
+    .getByRole("button", { name: "로컬 기록 가져오기", exact: true })
+    .click();
+  expect(mock.records.size).toBe(0);
+  await page
+    .getByRole("button", { name: "가져오기 확정", exact: true })
+    .click();
+  await expect(
+    page.getByRole("heading", { name: "Fictional guest lesson", exact: true }),
+  ).toBeVisible();
+  await expect(page.locator("#stage-5 summary")).toHaveCount(1);
+  expect(mock.records.get(alice)?.lessons?.[0].title).toBe(
+    "Fictional guest lesson",
+  );
+  await page.getByRole("button", { name: "로그아웃", exact: true }).click();
+  await expect(
+    page.getByRole("heading", { name: "학습 공간에 로그인" }),
+  ).toBeVisible();
+  await page
+    .getByRole("button", { name: "로그인 없이 시작하기", exact: true })
+    .click();
+  await expect(page.locator("#stage-5 summary")).toHaveCount(1);
 });

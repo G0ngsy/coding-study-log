@@ -82,7 +82,7 @@ export function LearningRecords({
       <p className="notice">
         {cloud
           ? "현재 계정의 서버 기록입니다. 다른 기기에서 저장한 내용은 다시 열거나 최신 기록 확인을 누르면 반영됩니다."
-          : "현재 기록은 이 브라우저에만 저장됩니다. Supabase 연결 전에는 기기 간 동기화를 사용할 수 없습니다."}
+          : "현재 기록은 이 브라우저에만 저장됩니다. 계정으로 로그인하면 기기 간 저장을 이용할 수 있습니다."}
       </p>
       <p role="status">{message}</p>
       {(mode === "home" || mode === "growth") && (

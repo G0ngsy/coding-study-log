@@ -14,7 +14,13 @@ export function LearningProvider({ children }: { children: ReactNode }) {
     <LocalProvider>{children}</LocalProvider>
   );
 }
-function LocalProvider({ children }: { children: ReactNode }) {
+function LocalProvider({
+  children,
+  onLogin,
+}: {
+  children: ReactNode;
+  onLogin?: () => void;
+}) {
   const local = useLocalLearning();
   return (
     <LearningContext
@@ -25,15 +31,24 @@ function LocalProvider({ children }: { children: ReactNode }) {
         save: async (next) => local.save(next),
       }}
     >
+      <section className="account-bar">
+        <span>로그인 없이 이용 중 · 이 브라우저에 저장</span>
+        {onLogin && (
+          <button className="secondary" onClick={onLogin}>
+            계정으로 로그인
+          </button>
+        )}
+      </section>
       <p className="notice">
-        Supabase 미설정 · 현재는 이 브라우저에만 저장됩니다. 계정 동기화는 연결
-        설정 후 사용할 수 있어요.
+        자료와 답안은 이 기기의 현재 브라우저에만 저장됩니다. 브라우저 데이터를
+        지우면 기록도 삭제되며 다른 기기에는 자동으로 이어지지 않아요.
       </p>
       {children}
     </LearningContext>
   );
 }
 function AuthProvider({ children }: { children: ReactNode }) {
+  const [guest, setGuest] = useState(false);
   const [session, setSession] = useState<Session | null>(null);
   const [ready, setReady] = useState(false);
   const [error, setError] = useState("");
@@ -43,12 +58,25 @@ function AuthProvider({ children }: { children: ReactNode }) {
     void Promise.resolve().then(() => {
       if (!active) return;
       try {
+        try {
+          setGuest(localStorage.getItem("coding-study-log:guest") === "1");
+        } catch {
+          /* Local storage errors are shown by the local provider. */
+        }
         const client = getSupabase();
         const {
           data: { subscription },
         } = client.auth.onAuthStateChange((_event, next) => {
           if (active) {
             setSession(next);
+            if (next) {
+              setGuest(false);
+              try {
+                localStorage.removeItem("coding-study-log:guest");
+              } catch {
+                /* Auth remains available. */
+              }
+            }
             setReady(true);
           }
         });
@@ -80,6 +108,15 @@ function AuthProvider({ children }: { children: ReactNode }) {
       unsubscribe();
     };
   }, []);
+  function chooseGuest(value: boolean) {
+    setGuest(value);
+    try {
+      if (value) localStorage.setItem("coding-study-log:guest", "1");
+      else localStorage.removeItem("coding-study-log:guest");
+    } catch {
+      /* The local provider reports blocked storage without overwriting data. */
+    }
+  }
   if (!ready) return <p role="status">로그인 확인 중…</p>;
   return (
     <>
@@ -92,13 +129,17 @@ function AuthProvider({ children }: { children: ReactNode }) {
         <CloudProvider key={session.user.id} session={session}>
           {children}
         </CloudProvider>
+      ) : guest ? (
+        <LocalProvider onLogin={() => chooseGuest(false)}>
+          {children}
+        </LocalProvider>
       ) : (
-        <AuthForm />
+        <AuthForm onGuest={() => chooseGuest(true)} />
       )}
     </>
   );
 }
-function AuthForm() {
+function AuthForm({ onGuest }: { onGuest: () => void }) {
   const [signup, setSignup] = useState(false);
   const [busy, setBusy] = useState(false);
   const [message, setMessage] = useState("");
@@ -139,6 +180,13 @@ function AuthForm() {
       <p className="eyebrow">YOUR PRIVATE STUDY SPACE</p>
       <h1>{signup ? "학습 계정 만들기" : "학습 공간에 로그인"}</h1>
       <p>같은 계정으로 로그인하면 다른 기기에서도 학습을 이어갈 수 있어요.</p>
+      <button className="button" disabled={busy} onClick={onGuest}>
+        로그인 없이 시작하기
+      </button>
+      <p className="muted">
+        가입 없이 자료 등록과 학습을 이용할 수 있어요. 기록은 현재 브라우저에만
+        저장됩니다.
+      </p>
       <form onSubmit={submit}>
         <fieldset disabled={busy}>
           <label>

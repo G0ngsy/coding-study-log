@@ -60,7 +60,7 @@ function StudyController() {
       <p className="notice">
         {store.cloud
           ? "계정에 저장됩니다. 임시 저장 또는 전체 제출 후 다른 기기에서 같은 계정으로 로그인해 이어갈 수 있어요."
-          : "이 기기의 브라우저에 저장됩니다. Supabase 연결 전에는 기기 간 동기화를 사용할 수 없습니다."}
+          : "이 기기의 브라우저에 저장됩니다. 다른 기기에서 이어가려면 계정으로 로그인해주세요."}
       </p>
       {store.error && (
         <p role="alert" className="notice">
