@@ -1,6 +1,6 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { readFile } from "node:fs/promises";
+import { readFile, readdir } from "node:fs/promises";
 import { PGlite } from "@electric-sql/pglite";
 
 test("PostgreSQL: owner RLS, CAS conflicts, immutable answers, validation and deletion", async () => {
@@ -9,15 +9,12 @@ test("PostgreSQL: owner RLS, CAS conflicts, immutable answers, validation and de
     await db.exec(
       `create role anon; create role authenticated; create schema auth; create table auth.users(id uuid primary key); create function auth.uid() returns uuid language sql stable as $$ select nullif(current_setting('request.jwt.claim.sub',true),'')::uuid $$; grant usage on schema auth, public to authenticated, anon; grant execute on function auth.uid() to authenticated, anon;`,
     );
-    await db.exec(
-      await readFile(
-        new URL(
-          "../supabase/migrations/20261213022717_learning_sync.sql",
-          import.meta.url,
-        ),
-        "utf8",
-      ),
-    );
+    const directory = new URL("../supabase/migrations/", import.meta.url);
+    for (const name of (await readdir(directory))
+      .filter((n) => n.endsWith(".sql"))
+      .sort()) {
+      await db.exec(await readFile(new URL(name, directory), "utf8"));
+    }
     const alice = "11111111-1111-4111-8111-111111111111",
       bob = "22222222-2222-4222-8222-222222222222";
     await db.query("insert into auth.users values ($1),($2)", [alice, bob]);
@@ -132,6 +129,92 @@ test("PostgreSQL: owner RLS, CAS conflicts, immutable answers, validation and de
       db.exec("delete from public.learning_states"),
       /permission denied/,
     );
+    const material = {
+      id: "lesson-test",
+      date: "2026-12-13",
+      title: "Fictional material",
+      language: "Python",
+      concepts: ["loops"],
+      conceptNotes: "Fictional notes",
+      exampleCode: "print(1)",
+      exampleOutput: "1",
+      questions: qids.map((id) => ({
+        id,
+        stage: id.startsWith("predict") ? 2 : id === "write" ? 3 : 4,
+        title: id,
+        prompt: "Fictional prompt",
+        code: "print(1)",
+        hints: ["Fictional hint"],
+        answer: "1",
+        rubric: "Fictional rubric",
+        ...(id === "write"
+          ? {
+              inputData: "none",
+              requirements: "print one",
+              expectedOutput: "1",
+            }
+          : {}),
+      })),
+    };
+    const scheduled = await save(deleted.revision, {
+      ...deleted,
+      lessons: [material],
+    });
+    const invalidSchedule = structuredClone(scheduled);
+    invalidSchedule.lessons.push({ ...material, id: "lesson-other" });
+    await assert.rejects(
+      save(scheduled.revision, invalidSchedule),
+      /Duplicate material/,
+    );
+    const badRoles = structuredClone(scheduled);
+    badRoles.lessons[0].questions[1].id = "predict-1";
+    await assert.rejects(save(scheduled.revision, badRoles), /question ID/);
+    const renamed = structuredClone(scheduled);
+    renamed.lessons[0].title = "changed";
+    await assert.rejects(save(scheduled.revision, renamed), /immutable/);
+    const stale = structuredClone(scheduled);
+    delete stale.lessons;
+    await assert.rejects(
+      save(scheduled.revision, stale),
+      /updated application/,
+    );
+    const unknown = {
+      ...scheduled,
+      records: [{ ...initial.records[0], lessonId: "lesson-missing" }],
+    };
+    await assert.rejects(
+      save(scheduled.revision, unknown),
+      /Invalid study record/,
+    );
+    const wrongDate = {
+      ...scheduled,
+      records: [
+        { ...initial.records[0], lessonId: material.id, date: "2026-12-14" },
+      ],
+    };
+    await assert.rejects(save(scheduled.revision, wrongDate), /date mismatch/);
+    const used = await save(scheduled.revision, {
+      ...scheduled,
+      records: [{ ...initial.records[0], lessonId: material.id }],
+    });
+    await assert.rejects(
+      save(used.revision, { ...used, records: [], lessons: [] }),
+      /Used material/,
+    );
+    const sameDay = await save(used.revision, {
+      ...used,
+      records: [
+        ...used.records,
+        { ...initial.records[0], id: "legacy-same-day" },
+      ],
+    });
+    assert.equal(sameDay.records.length, 2);
+    const noRecords = await save(sameDay.revision, { ...sameDay, records: [] });
+    const noMaterials = await save(noRecords.revision, {
+      ...noRecords,
+      lessons: [],
+    });
+    assert.equal(noMaterials.lessons.length, 0);
     await db.exec("reset role; set role anon");
     await assert.rejects(
       db.exec("select * from public.learning_states"),

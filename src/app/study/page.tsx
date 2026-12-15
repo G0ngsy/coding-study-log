@@ -1,18 +1,21 @@
 "use client";
-import { useEffect, useState } from "react";
+import { Suspense, useEffect, useState } from "react";
+import { useSearchParams } from "next/navigation";
 import { Heading } from "@/components/ui";
 import { AttemptHistory } from "@/components/attempt-history";
 import {
-  lesson,
-  questions,
+  defaultLesson,
+  scheduledLesson,
   newDraft,
   emptyAnswers,
   submitDraft,
   validateDraft,
   type Draft,
   type LearningState,
+  type Lesson,
 } from "@/lib/learning";
 import { useLearning } from "@/lib/use-learning";
+import { useStudyDate } from "@/lib/use-study-date";
 const stages = [
   "개념 학습 · 5분",
   "결과 예측 · 5분",
@@ -22,11 +25,36 @@ const stages = [
   "재도전·추가 복습",
 ];
 export default function Study() {
+  return (
+    <Suspense fallback={<p role="status">학습을 불러오는 중…</p>}>
+      <StudyController />
+    </Suspense>
+  );
+}
+function StudyController() {
   const store = useLearning();
+  const query = useSearchParams();
+  const day = useStudyDate();
+  const [selected, setSelected] = useState("");
   const [generation, setGeneration] = useState(0);
+  const requested =
+    selected ||
+    query.get("lesson") ||
+    scheduledLesson(store.state, day || undefined)?.id ||
+    defaultLesson.id;
+  const activeId = store.state.draft
+    ? (store.state.draft.lessonId ?? defaultLesson.id)
+    : requested;
+  const lesson =
+    activeId === defaultLesson.id
+      ? defaultLesson
+      : (store.state.lessons?.find((l) => l.id === activeId) ?? defaultLesson);
   return (
     <>
-      <Heading eyebrow="PYTHON · DAILY 30 MIN" title={lesson.title}>
+      <Heading
+        eyebrow={`${lesson.language.toUpperCase()} · DAILY 30 MIN`}
+        title={lesson.title}
+      >
         문제 아래에 답안을 작성하고, 오늘의 배움을 기록하세요.
       </Heading>
       <p className="notice">
@@ -44,9 +72,12 @@ export default function Study() {
       ) : (
         !store.error && (
           <StudyForm
-            key={generation}
+            key={`${lesson.id}-${generation}`}
             state={store.state}
+            lesson={lesson}
+            onSelect={setSelected}
             save={async (next) => {
+              setSelected(lesson.id);
               await store.save(next);
               setGeneration((n) => n + 1);
             }}
@@ -59,10 +90,16 @@ export default function Study() {
 function StudyForm({
   state,
   save: commit,
+  lesson,
+  onSelect,
 }: {
   state: LearningState;
   save: (s: LearningState) => Promise<void>;
+  lesson: Lesson;
+  onSelect: (id: string) => void;
 }) {
+  const questions = lesson.questions;
+  const relevantRecords = state.records.filter((r) => r.lessonId === lesson.id);
   const [baseRevision] = useState(state.revision);
   const conflicted = baseRevision !== state.revision;
   async function save(next: LearningState) {
@@ -72,7 +109,9 @@ function StudyForm({
       );
     await commit(next);
   }
-  const [draft, setDraft] = useState<Draft>(state.draft ?? newDraft());
+  const [draft, setDraft] = useState<Draft>(
+    state.draft ?? newDraft(lesson.id, lesson.date ?? undefined),
+  );
   const [hints, setHints] = useState<Record<string, number>>({});
   const [message, setMessage] = useState("");
   const [confirm, setConfirm] = useState(false);
@@ -86,12 +125,13 @@ function StudyForm({
     window.addEventListener("beforeunload", warn);
     return () => window.removeEventListener("beforeunload", warn);
   }, [dirty]);
-  const [recordId, setRecordId] = useState(state.records[0]?.id ?? "");
-  const record = state.records.find((r) => r.id === recordId);
+  const [recordId, setRecordId] = useState(relevantRecords[0]?.id ?? "");
+  const record = relevantRecords.find((r) => r.id === recordId);
   const alreadySubmitted = state.records.some(
     (r) => r.date === draft.date && r.lessonId === lesson.id,
   );
   function update(patch: Partial<Draft>) {
+    onSelect(lesson.id);
     setDraft({ ...draft, ...patch });
     setDirty(true);
     setConfirm(false);
@@ -123,7 +163,7 @@ function StudyForm({
       await save({
         ...state,
         draft: {
-          ...newDraft(),
+          ...newDraft(lesson.id, record.date),
           date: record.date,
           type,
           answers: emptyAnswers(),
@@ -149,13 +189,38 @@ function StudyForm({
         ))}
       </nav>
       <div className="card">
+        <label>
+          학습 자료 선택
+          <select
+            value={lesson.id}
+            disabled={dirty || !!state.draft}
+            onChange={(e) => onSelect(e.target.value)}
+          >
+            {[...(state.lessons ?? [])]
+              .sort((a, b) => b.date!.localeCompare(a.date!))
+              .map((l) => (
+                <option key={l.id} value={l.id}>
+                  {l.date} · {l.language} · {l.title}
+                </option>
+              ))}
+            <option value={defaultLesson.id}>
+              예시 학습 · {defaultLesson.title}
+            </option>
+          </select>
+        </label>
+        {(dirty || state.draft) && (
+          <p className="muted">
+            현재 답안을 제출하거나 임시 답안을 버린 뒤 다른 자료를 선택할 수
+            있어요.
+          </p>
+        )}
         <div className="filters">
           <label>
             학습 날짜
             <input
               type="date"
               value={draft.date}
-              disabled={draft.type !== "initial"}
+              disabled={draft.type !== "initial" || !!lesson.date}
               onChange={(e) => update({ date: e.target.value })}
             />
           </label>
@@ -191,19 +256,12 @@ function StudyForm({
       </div>
       <section id="stage-1" className="card">
         <p className="eyebrow">01 / CONCEPT · 5 MIN</p>
-        <h2>반복과 조건을 함께 사용하기</h2>
-        <p>
-          for는 값을 하나씩 꺼내고, if는 조건에 맞는 경우만 실행해요. 합계
-          변수는 반복 전에 한 번 초기화합니다.
-        </p>
+        <h2>오늘의 개념 · {lesson.concepts.join(" · ")}</h2>
+        <p className="preserve-text">{lesson.conceptNotes}</p>
         <h3>별도 참고 예제</h3>
-        <pre>
-          {
-            'colors = ["green", "white"]\nfor color in colors:\n    print(color)'
-          }
-        </pre>
+        <pre>{lesson.exampleCode}</pre>
         <p>참고 예제 출력</p>
-        <pre>{"green\nwhite"}</pre>
+        <pre>{lesson.exampleOutput}</pre>
       </section>
       {[2, 3, 4].map((stage) => (
         <section key={stage} id={`stage-${stage}`} className="card">
@@ -223,13 +281,30 @@ function StudyForm({
               <article className="question-card" key={q.id}>
                 <h3>{q.title}</h3>
                 <p>{q.prompt}</p>
+                {q.inputData && (
+                  <>
+                    <h4>입력 데이터</h4>
+                    <pre>{q.inputData}</pre>
+                  </>
+                )}
+                {q.requirements && (
+                  <p className="preserve-text">구현 조건: {q.requirements}</p>
+                )}
+                {q.stage !== 2 && q.expectedOutput && (
+                  <>
+                    <h4>예상 출력</h4>
+                    <pre>{q.expectedOutput}</pre>
+                  </>
+                )}
                 {q.code && (
                   <pre>
                     <code>{q.code}</code>
                   </pre>
                 )}
                 <label htmlFor={q.id}>
-                  {q.id === "write" ? "Python 코드 답안" : "나의 답안"}
+                  {q.id === "write"
+                    ? `${lesson.language} 코드 답안`
+                    : "나의 답안"}
                 </label>
                 <textarea
                   id={q.id}
@@ -301,7 +376,7 @@ function StudyForm({
             className="button"
             disabled={alreadySubmitted && draft.type === "initial"}
             onClick={async () => {
-              const error = validateDraft(draft);
+              const error = validateDraft(draft, lesson);
               if (error) {
                 setMessage(error);
                 setConfirm(false);
@@ -368,14 +443,14 @@ function StudyForm({
           코드를 실행하거나 자동 채점하지 않습니다. 참고 답안과 기준을 읽고
           문제별 평가·점수·피드백을 직접 기록하세요.
         </p>
-        {state.records.length > 0 && (
+        {relevantRecords.length > 0 && (
           <label>
             제출 기록 선택
             <select
               value={recordId}
               onChange={(e) => setRecordId(e.target.value)}
             >
-              {state.records.map((r) => (
+              {relevantRecords.map((r) => (
                 <option key={r.id} value={r.id}>
                   {r.date} · {lesson.title}
                 </option>

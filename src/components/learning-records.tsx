@@ -2,7 +2,13 @@
 import Link from "next/link";
 import { useState } from "react";
 import { useLearning } from "@/lib/use-learning";
-import { lesson, questions, today } from "@/lib/learning";
+import {
+  defaultLesson,
+  getLesson,
+  scheduledLesson,
+  today,
+} from "@/lib/learning";
+import { useStudyDate } from "@/lib/use-study-date";
 import { AttemptHistory, attemptLabels } from "./attempt-history";
 export function LearningRecords({
   mode,
@@ -10,6 +16,7 @@ export function LearningRecords({
   mode: "home" | "archive" | "mistakes" | "growth";
 }) {
   const { state, ready, error, save, cloud } = useLearning();
+  const currentDay = useStudyDate();
   const [query, setQuery] = useState("");
   const [language, setLanguage] = useState("전체");
   const [date, setDate] = useState("");
@@ -23,19 +30,29 @@ export function LearningRecords({
       </p>
     );
   const records = state.records
-    .filter(
-      (r) =>
+    .filter((r) => {
+      const lesson = getLesson(state, r.lessonId);
+      return (
         (!date || r.date === date) &&
         (language === "전체" || language === lesson.language) &&
         `${r.date} ${lesson.title} ${lesson.concepts.join(" ")} ${r.notes}`
           .toLowerCase()
-          .includes(query.toLowerCase()),
-    )
+          .includes(query.toLowerCase())
+      );
+    })
     .sort((a, b) => b.date.localeCompare(a.date));
   const dates = new Set(state.records.map((r) => r.date));
   const minutes = state.records.reduce((n, r) => n + (r.minutes ?? 0), 0);
   const unrecorded = state.records.filter((r) => r.minutes === null).length;
-  const now = today();
+  const now = currentDay || today();
+  const todaysLesson = scheduledLesson(state, now);
+  const languages = [
+    ...new Set([
+      defaultLesson.language,
+      ...(state.lessons ?? []).map((l) => l.language),
+      ...state.records.map((r) => getLesson(state, r.lessonId).language),
+    ]),
+  ].sort();
   const days = Array.from({ length: 84 }, (_, i) => {
     const d = new Date(`${now}T12:00:00Z`);
     d.setUTCDate(d.getUTCDate() - (83 - i));
@@ -50,8 +67,8 @@ export function LearningRecords({
   }
   const wrong = state.records.flatMap((r) =>
     r.attempts.flatMap((a) =>
-      questions
-        .filter((q) => a.evaluations[q.id].outcome === "incorrect")
+      getLesson(state, r.lessonId)
+        .questions.filter((q) => a.evaluations[q.id].outcome === "incorrect")
         .map((q) => ({
           record: r,
           attempt: a,
@@ -122,20 +139,69 @@ export function LearningRecords({
         </>
       )}
       {mode === "home" && (
-        <section className="today">
-          <div>
-            <p className="eyebrow">PYTHON · 30 MIN</p>
-            <h2>{lesson.title}</h2>
-            <p>
-              {state.draft
-                ? "임시 저장한 답안이 있어요. 이어서 학습해보세요."
-                : "개념부터 복습까지, 오늘의 배움을 기록해보세요."}
-            </p>
-          </div>
-          <Link className="button" href="/study">
-            {state.draft ? "이어서 학습하기" : "학습 시작하기"} →
-          </Link>
-        </section>
+        <>
+          <section className="today" aria-label="오늘의 학습">
+            <div>
+              <p className="eyebrow">{now} · 한국 시간 · 30 MIN</p>
+              <h2>오늘의 학습</h2>
+              {todaysLesson ? (
+                <>
+                  <h3>{todaysLesson.title}</h3>
+                  <p>
+                    {todaysLesson.language} ·{" "}
+                    {todaysLesson.concepts.join(" · ")}
+                    {state.records.some((r) => r.lessonId === todaysLesson.id)
+                      ? " · 제출 완료 ✓"
+                      : ""}
+                  </p>
+                </>
+              ) : (
+                <p>
+                  오늘 등록된 학습 자료가 없어요. ChatGPT 자료를 가져와 일정을
+                  등록해주세요.
+                </p>
+              )}
+            </div>
+            {todaysLesson ? (
+              <Link
+                className="button"
+                href={`/study?lesson=${encodeURIComponent(todaysLesson.id)}`}
+              >
+                오늘의 학습 열기 →
+              </Link>
+            ) : (
+              <div className="actions">
+                <Link className="button" href="/materials">
+                  학습 자료 등록
+                </Link>
+                <Link
+                  className="secondary"
+                  href={`/study?lesson=${defaultLesson.id}`}
+                >
+                  예시 학습 열기
+                </Link>
+              </div>
+            )}
+          </section>
+          {state.draft && (
+            <section className="card">
+              <h2>이어서 학습하기</h2>
+              <p>
+                {state.draft.date} ·{" "}
+                {
+                  getLesson(state, state.draft.lessonId ?? defaultLesson.id)
+                    .title
+                }
+              </p>
+              <Link
+                className="secondary"
+                href={`/study?lesson=${encodeURIComponent(state.draft.lessonId ?? defaultLesson.id)}`}
+              >
+                임시 답안 이어서 작성
+              </Link>
+            </section>
+          )}
+        </>
       )}
       {mode === "growth" ? (
         <>
@@ -157,7 +223,7 @@ export function LearningRecords({
                           {r.date} ·{" "}
                           {new Date(a.createdAt).toLocaleString("ko-KR")}
                         </p>
-                        {questions.map((q) => (
+                        {getLesson(state, r.lessonId).questions.map((q) => (
                           <p key={q.id}>
                             {q.title}:{" "}
                             {a.evaluations[q.id].score === null
@@ -180,9 +246,17 @@ export function LearningRecords({
               오답 {wrong.length}건 · 복습 완료{" "}
               {wrong.filter((w) => w.value.resolved).length}건
             </p>
-            <p>
-              Python 기록 시간 {minutes}분 · 다른 언어 기록은 아직 없습니다.
-            </p>
+            {languages.map((language) => (
+              <p key={language}>
+                {language} 기록 시간{" "}
+                {state.records
+                  .filter(
+                    (r) => getLesson(state, r.lessonId).language === language,
+                  )
+                  .reduce((total, r) => total + (r.minutes ?? 0), 0)}
+                분
+              </p>
+            ))}
           </section>
         </>
       ) : mode === "mistakes" ? (
@@ -257,7 +331,10 @@ export function LearningRecords({
                 >
                   {v.resolved ? "복습 필요로 변경" : "복습 완료 표시"}
                 </button>
-                <Link className="button" href="/study#stage-6">
+                <Link
+                  className="button"
+                  href={`/study?lesson=${encodeURIComponent(r.lessonId)}#stage-6`}
+                >
                   재도전·이력 보기
                 </Link>
               </div>
@@ -289,7 +366,9 @@ export function LearningRecords({
                   onChange={(e) => setLanguage(e.target.value)}
                 >
                   <option>전체</option>
-                  <option>Python</option>
+                  {languages.map((language) => (
+                    <option key={language}>{language}</option>
+                  ))}
                 </select>
               </label>
               <label>
@@ -307,118 +386,123 @@ export function LearningRecords({
                 필터를 변경해보세요.
               </p>
             )}
-            {records.slice(0, mode === "home" ? 3 : undefined).map((r) => (
-              <details key={r.id} className="question-card">
-                <summary>
-                  {r.date} · {lesson.title} · {r.attempts.length}회 제출
-                </summary>
-                <p>
-                  Python ·{" "}
-                  {r.minutes === null ? "시간 미입력" : `${r.minutes}분`} ·{" "}
-                  {lesson.concepts.join(", ")}
-                </p>
-                <p className="preserve-text">
-                  학습 메모: {r.notes || "미입력"}
-                </p>
-                <AttemptHistory record={r} state={state} save={save} />
-                {mode === "archive" && (
-                  <>
-                    <form
-                      onSubmit={async (e) => {
-                        e.preventDefault();
-                        const data = new FormData(e.currentTarget);
-                        const value = String(data.get("minutes"));
-                        if (
-                          value !== "" &&
-                          (!Number.isInteger(+value) ||
-                            +value < 1 ||
-                            +value > 1440)
-                        ) {
-                          setMessage("시간은 1~1440분으로 입력해주세요.");
-                          return;
-                        }
-                        try {
-                          await save({
-                            ...state,
-                            records: state.records.map((item) =>
-                              item.id === r.id
-                                ? {
-                                    ...item,
-                                    minutes: value === "" ? null : +value,
-                                    notes: String(data.get("notes")),
-                                  }
-                                : item,
-                            ),
-                          });
-                          setMessage("학습 시간과 메모를 수정했습니다.");
-                        } catch (err) {
-                          setMessage((err as Error).message);
-                        }
-                      }}
-                    >
-                      <label>
-                        실제 학습 시간 (분)
-                        <input
-                          name="minutes"
-                          type="number"
-                          min="1"
-                          max="1440"
-                          defaultValue={r.minutes ?? ""}
-                        />
-                      </label>
-                      <label>
-                        학습 메모
-                        <textarea name="notes" defaultValue={r.notes} />
-                      </label>
-                      <button className="secondary">시간·메모 수정 저장</button>
-                    </form>
-                    <button
-                      className="secondary danger"
-                      onClick={() => setDeleteId(r.id)}
-                    >
-                      이 학습 기록 삭제
-                    </button>
-                    {deleteId === r.id && (
-                      <div className="notice">
-                        <p>
-                          이 날짜의 최초 답안·재도전·평가도 함께 삭제됩니다.
-                          삭제할까요?
-                        </p>
-                        <button
-                          className="secondary danger"
-                          onClick={async () => {
-                            try {
-                              if (state.draft?.date === r.date)
-                                throw new Error(
-                                  "이 날짜의 임시 답안이 있습니다. 먼저 제출해주세요.",
-                                );
-                              await save({
-                                ...state,
-                                records: state.records.filter(
-                                  (item) => item.id !== r.id,
-                                ),
-                              });
-                              setDeleteId("");
-                              setMessage("기록을 삭제했습니다.");
-                            } catch (err) {
-                              setMessage((err as Error).message);
-                            }
-                          }}
-                        >
-                          삭제 확정
+            {records.slice(0, mode === "home" ? 3 : undefined).map((r) => {
+              const lesson = getLesson(state, r.lessonId);
+              return (
+                <details key={r.id} className="question-card">
+                  <summary>
+                    {r.date} · {lesson.title} · {r.attempts.length}회 제출
+                  </summary>
+                  <p>
+                    {lesson.language} ·{" "}
+                    {r.minutes === null ? "시간 미입력" : `${r.minutes}분`} ·{" "}
+                    {lesson.concepts.join(", ")}
+                  </p>
+                  <p className="preserve-text">
+                    학습 메모: {r.notes || "미입력"}
+                  </p>
+                  <AttemptHistory record={r} state={state} save={save} />
+                  {mode === "archive" && (
+                    <>
+                      <form
+                        onSubmit={async (e) => {
+                          e.preventDefault();
+                          const data = new FormData(e.currentTarget);
+                          const value = String(data.get("minutes"));
+                          if (
+                            value !== "" &&
+                            (!Number.isInteger(+value) ||
+                              +value < 1 ||
+                              +value > 1440)
+                          ) {
+                            setMessage("시간은 1~1440분으로 입력해주세요.");
+                            return;
+                          }
+                          try {
+                            await save({
+                              ...state,
+                              records: state.records.map((item) =>
+                                item.id === r.id
+                                  ? {
+                                      ...item,
+                                      minutes: value === "" ? null : +value,
+                                      notes: String(data.get("notes")),
+                                    }
+                                  : item,
+                              ),
+                            });
+                            setMessage("학습 시간과 메모를 수정했습니다.");
+                          } catch (err) {
+                            setMessage((err as Error).message);
+                          }
+                        }}
+                      >
+                        <label>
+                          실제 학습 시간 (분)
+                          <input
+                            name="minutes"
+                            type="number"
+                            min="1"
+                            max="1440"
+                            defaultValue={r.minutes ?? ""}
+                          />
+                        </label>
+                        <label>
+                          학습 메모
+                          <textarea name="notes" defaultValue={r.notes} />
+                        </label>
+                        <button className="secondary">
+                          시간·메모 수정 저장
                         </button>
-                        <button
-                          className="secondary"
-                          onClick={() => setDeleteId("")}
-                        >
-                          취소
-                        </button>
-                      </div>
-                    )}
-                  </>
-                )}
-              </details>
-            ))}
+                      </form>
+                      <button
+                        className="secondary danger"
+                        onClick={() => setDeleteId(r.id)}
+                      >
+                        이 학습 기록 삭제
+                      </button>
+                      {deleteId === r.id && (
+                        <div className="notice">
+                          <p>
+                            이 날짜의 최초 답안·재도전·평가도 함께 삭제됩니다.
+                            삭제할까요?
+                          </p>
+                          <button
+                            className="secondary danger"
+                            onClick={async () => {
+                              try {
+                                if (state.draft?.date === r.date)
+                                  throw new Error(
+                                    "이 날짜의 임시 답안이 있습니다. 먼저 제출해주세요.",
+                                  );
+                                await save({
+                                  ...state,
+                                  records: state.records.filter(
+                                    (item) => item.id !== r.id,
+                                  ),
+                                });
+                                setDeleteId("");
+                                setMessage("기록을 삭제했습니다.");
+                              } catch (err) {
+                                setMessage((err as Error).message);
+                              }
+                            }}
+                          >
+                            삭제 확정
+                          </button>
+                          <button
+                            className="secondary"
+                            onClick={() => setDeleteId("")}
+                          >
+                            취소
+                          </button>
+                        </div>
+                      )}
+                    </>
+                  )}
+                </details>
+              );
+            })}
           </section>
         </>
       )}

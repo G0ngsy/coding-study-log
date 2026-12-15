@@ -18,9 +18,11 @@ NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY=YOUR_PUBLIC_KEY
 
 ## 2. DB 마이그레이션
 
-Supabase SQL Editor에서 다음 파일을 새 쿼리로 실행한다.
+Supabase SQL Editor에서 다음 파일을 순서대로 각각 새 쿼리로 실행한다.
 
 `supabase/migrations/20261213022717_learning_sync.sql`
+
+`supabase/migrations/20261213032801_scheduled_materials.sql`
 
 또는 Supabase CLI로 대상 프로젝트를 확인한 후 해당 마이그레이션을 적용한다.
 기존 테이블을 삭제하지 않는 새 테이블·함수·정책 생성 작업이며 한 트랜잭션으로 실행된다.
@@ -36,8 +38,9 @@ Supabase SQL Editor에서 다음 파일을 새 쿼리로 실행한다.
 기존 데이터 설계는 정규화 초안이다. 이번 동기화는 현재 학습 상태 모델 전체를 한 번에
 저장하는 JSONB snapshot 방식으로 구현했다. 여러 테이블을 순차 저장하다가 임시 답안과
 제출 이력이 어긋나는 것을 피하고, 계정 단위 트랜잭션·충돌 검사를 일관되게 적용한다.
-현재 예시 학습 1개에 맞는 스키마이며 문서 크기는 5 MiB, 세션은 2,000개로 제한한다.
-학습 콘텐츠 CRUD와 정규화 테이블로의 이전은 별도 마이그레이션으로 진행한다.
+추가 마이그레이션은 기존 예시·답안을 유지하며 날짜별 자료 목록을 검증한다.
+문서 크기는 5 MiB, 세션은 2,000개, 자료는 1,000일로 제한한다.
+자료·답안 모두 같은 계정 snapshot과 revision으로 저장한다. 정규화 이전은 별도 작업이다.
 
 ## 3. Authentication
 

@@ -1,7 +1,7 @@
 import { test, expect, type Page } from "@playwright/test";
 import { existsSync, readFileSync } from "node:fs";
 import { createClient } from "@supabase/supabase-js";
-import { questions } from "../src/lib/learning";
+import { questions, defaultLesson, today } from "../src/lib/learning";
 type Fixture = { id: string; email: string; password: string };
 const fixturePath = ".env.live-fixtures.local";
 const available = existsSync(fixturePath) && existsSync(".env.local");
@@ -148,6 +148,66 @@ test("live Supabase: password login, two-device persistence, feedback, immutable
     next_document: modified,
   });
   expect(immutable.error?.code).toBe("22023");
+  await device.goto("/materials");
+  const { id: ignored, ...content } = defaultLesson;
+  void ignored;
+  await device
+    .getByLabel("학습 자료 JSON", { exact: true })
+    .fill(
+      JSON.stringify({
+        format: "coding-study-log/v1",
+        lessons: [
+          {
+            ...content,
+            date: today(),
+            title: "Fictional live imported lesson",
+          },
+        ],
+      }),
+    );
+  await device
+    .getByRole("button", { name: "미리보기 확인", exact: true })
+    .click();
+  await device.getByRole("checkbox").check();
+  await device
+    .getByRole("button", { name: "학습 자료 일괄 등록", exact: true })
+    .click();
+  await expect(
+    device
+      .getByRole("status")
+      .filter({ hasText: "1일의 학습 자료를 등록했습니다." }),
+  ).toBeVisible({ timeout: 20000 });
+  await page.goto("/");
+  const todayCard = page.getByRole("region", { name: "오늘의 학습" });
+  await expect(todayCard).toContainText("Fictional live imported lesson", {
+    timeout: 20000,
+  });
+  await todayCard.getByRole("link").click();
+  await fill(page, "fictional imported live");
+  await page.getByRole("button", { name: "임시 저장", exact: true }).click();
+  await expect(
+    page.getByText("서버에 저장했습니다. 다른 기기에서도 이어갈 수 있어요."),
+  ).toBeVisible({ timeout: 20000 });
+  await device.goto("/study");
+  await expect(
+    device.getByRole("heading", {
+      name: "Fictional live imported lesson",
+      exact: true,
+    }),
+  ).toBeVisible({ timeout: 20000 });
+  await expect(device.locator("#write")).toHaveValue(
+    "fictional imported live write",
+  );
+  await submit(device);
+  await expect(device.locator("#stage-5 summary")).toHaveCount(1, {
+    timeout: 20000,
+  });
+  await page.goto("/archive");
+  await expect(
+    page
+      .locator("summary")
+      .filter({ hasText: "Fictional live imported lesson" }),
+  ).toBeVisible({ timeout: 20000 });
   await device.getByRole("button", { name: "로그아웃", exact: true }).click();
   await expect(
     device.getByRole("heading", { name: "학습 공간에 로그인" }),

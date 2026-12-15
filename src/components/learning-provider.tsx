@@ -193,7 +193,9 @@ function CloudProvider({
     !imported &&
     local.ready &&
     !local.error &&
-    (local.state.draft || local.state.records.length)
+    (local.state.draft ||
+      local.state.records.length ||
+      local.state.lessons?.length)
       ? local.state
       : null;
   const [importConfirm, setImportConfirm] = useState(false);

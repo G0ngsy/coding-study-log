@@ -4,6 +4,7 @@ import { usePathname } from "next/navigation";
 const links = [
   ["/", "◫", "대시보드"],
   ["/study", "⌘", "학습"],
+  ["/materials", "+", "자료 등록"],
   ["/archive", "▤", "아카이브"],
   ["/mistakes", "↻", "오답"],
   ["/growth", "↗", "성장"],

@@ -846,3 +846,30 @@ section[id] {
 .learning-fieldset:disabled {
   opacity: 0.75;
 }
+
+.import-source {
+  min-height: 280px;
+  font-family: monospace;
+  font-size: 13px;
+  white-space: pre;
+  overflow: auto;
+}
+.preserve-text {
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+.check-label {
+  display: flex;
+  align-items: flex-start;
+  gap: 10px;
+  margin: 20px 0;
+}
+.check-label input {
+  width: auto;
+  flex-shrink: 0;
+}
+@media (max-width: 700px) {
+  .import-source {
+    font-size: 16px;
+  }
+}

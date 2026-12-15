@@ -9,7 +9,7 @@ export const metadata: Metadata = {
     template: "%s · 학습 공간",
   },
   description:
-    "매일 조금씩 배우고 기록하는 코딩 학습 공간. 브라우저에 보관하는 학습 기록.",
+    "날짜별 학습 자료를 등록하고, 답안과 복습 기록을 계정에 저장하는 코딩 학습 공간.",
 };
 export default function RootLayout({
   children,
@@ -48,7 +48,7 @@ export default function RootLayout({
             <LearningProvider>{children}</LearningProvider>
           </main>
           <footer>
-            학습 콘텐츠는 예시입니다. 계정으로 로그인하면 서버에 저장됩니다. ·
+            직접 등록한 자료로 학습하세요. 로그인하면 학습 자료와 답안이 계정에 저장됩니다. ·
             코드 실행 및 자동 채점 미제공
           </footer>
         </div>

@@ -1,4 +1,11 @@
-// Fictional lesson content only; personal answers live in browser storage.
+import {
+  parseLesson,
+  validDate,
+  type Lesson,
+  type QuestionId,
+} from "./material-schema";
+export type { Lesson, QuestionId } from "./material-schema";
+// Fictional default lesson. Imported materials and personal answers are account data.
 export const lesson = {
   id: "python-loops-v1",
   title: "반복문으로 데이터 다루기",
@@ -76,7 +83,81 @@ export const questions = [
     rubric: "반복과 조건을 구분하고, 두 문법을 함께 사용하는 예를 제시합니다.",
   },
 ] as const;
-export type QuestionId = (typeof questions)[number]["id"];
+export const defaultLesson: Lesson = {
+  ...lesson,
+  date: null,
+  conceptNotes:
+    "for는 값을 하나씩 꺼내고, if는 조건에 맞는 경우만 실행해요. 합계 변수는 반복 전에 한 번 초기화합니다.",
+  exampleCode:
+    'colors = ["green", "white"]\nfor color in colors:\n    print(color)',
+  exampleOutput: "green\nwhite",
+  questions: questions.map((q) =>
+    q.id === "write"
+      ? {
+          ...q,
+          inputData: "numbers = [1, 2, 3, 4, 5, 6]",
+          requirements: "total을 반복 전에 초기화하고 for와 if를 사용하세요.",
+          expectedOutput: "12",
+        }
+      : q,
+  ),
+};
+export function getLesson(state: LearningState, id = lesson.id): Lesson {
+  if (id === lesson.id) return defaultLesson;
+  const material = state.lessons?.find((l) => l.id === id);
+  if (!material)
+    throw new Error(
+      "학습 자료를 찾을 수 없습니다. 최신 기록을 다시 불러와주세요.",
+    );
+  return material;
+}
+export function scheduledLesson(state: LearningState, date = today()) {
+  return state.lessons?.find((l) => l.date === date);
+}
+export function addMaterials(
+  state: LearningState,
+  materials: Lesson[],
+  newId: () => string,
+): LearningState {
+  if (!materials.length || materials.length > 31)
+    throw new Error("1~31일의 자료를 선택해주세요.");
+  const dates = new Set((state.lessons ?? []).map((l) => l.date));
+  const ids = new Set((state.lessons ?? []).map((l) => l.id));
+  const added = materials.map((material, i) => {
+    const { id: ignored, ...input } = material;
+    void ignored;
+    const validated = parseLesson(input, `자료 ${i + 1}`);
+    if (dates.has(validated.date))
+      throw new Error(
+        `${validated.date}: 이미 등록된 학습 날짜입니다. 기존 자료는 덮어쓰지 않았습니다.`,
+      );
+    dates.add(validated.date);
+    const id = "lesson-" + newId();
+    if (ids.has(id))
+      throw new Error("자료 ID가 중복되었습니다. 다시 시도해주세요.");
+    ids.add(id);
+    return { ...validated, id };
+  });
+  if ((state.lessons?.length ?? 0) + added.length > 1000)
+    throw new Error("등록 가능한 자료 수 1,000개를 초과했습니다.");
+  return { ...state, lessons: [...(state.lessons ?? []), ...added] };
+}
+export function removeMaterial(
+  state: LearningState,
+  id: string,
+): LearningState {
+  if (
+    state.draft?.lessonId === id ||
+    state.records.some((r) => r.lessonId === id)
+  )
+    throw new Error(
+      "임시 답안이나 제출 이력이 연결된 자료는 삭제할 수 없습니다.",
+    );
+  return {
+    ...state,
+    lessons: (state.lessons ?? []).filter((l) => l.id !== id),
+  };
+}
 export type Answers = Record<QuestionId, string>;
 export type Evaluation = {
   outcome: "pending" | "correct" | "incorrect";
@@ -94,6 +175,7 @@ export type Attempt = {
   evaluations: Record<QuestionId, Evaluation>;
 };
 export type Draft = {
+  lessonId?: string;
   answers: Answers;
   date: string;
   minutes: string;
@@ -110,6 +192,7 @@ export type StudyRecord = {
   attempts: Attempt[];
 };
 export type LearningState = {
+  lessons?: Lesson[];
   version: 1;
   revision: number;
   draft: Draft | null;
@@ -136,17 +219,21 @@ export function today() {
     day: "2-digit",
   }).format(new Date());
 }
-export function newDraft(): Draft {
+export function newDraft(lessonId = lesson.id, date = today()): Draft {
   return {
+    lessonId,
     answers: emptyAnswers(),
-    date: today(),
+    date,
     minutes: "",
     notes: "",
     savedAt: "",
     type: "initial",
   };
 }
-export function validateDraft(draft: Draft): string | null {
+export function validateDraft(
+  draft: Draft,
+  material: Lesson = defaultLesson,
+): string | null {
   if (
     !/^\d{4}-\d{2}-\d{2}$/.test(draft.date) ||
     Number.isNaN(Date.parse(draft.date)) ||
@@ -160,7 +247,9 @@ export function validateDraft(draft: Draft): string | null {
       +draft.minutes > 1440)
   )
     return "실제 학습 시간은 1~1440분으로 입력하거나 비워두세요.";
-  const missing = questions.filter((q) => !draft.answers[q.id].trim());
+  if (material.date && material.date !== draft.date)
+    return "등록된 학습 날짜와 답안 날짜가 다릅니다.";
+  const missing = material.questions.filter((q) => !draft.answers[q.id].trim());
   return missing.length
     ? `미작성 문제 ${missing.length}개: ${missing.map((q) => q.title).join(", ")}`
     : null;
@@ -171,10 +260,11 @@ export function submitDraft(
   id: string,
   now: string,
 ): LearningState {
-  const error = validateDraft(draft);
+  const material = getLesson(state, draft.lessonId ?? lesson.id);
+  const error = validateDraft(draft, material);
   if (error) throw new Error(error);
   const existing = state.records.find(
-    (r) => r.date === draft.date && r.lessonId === lesson.id,
+    (r) => r.date === draft.date && r.lessonId === material.id,
   );
   if (existing && draft.type === "initial")
     throw new Error(
@@ -206,7 +296,7 @@ export function submitDraft(
     ? { ...existing, attempts: [...existing.attempts, attempt] }
     : {
         id,
-        lessonId: lesson.id,
+        lessonId: material.id,
         date: draft.date,
         minutes: draft.minutes ? +draft.minutes : null,
         notes: draft.notes,
@@ -225,6 +315,22 @@ export function parseState(raw: string | null): LearningState {
   const s: unknown = JSON.parse(raw);
   const object = (v: unknown): v is Record<string, unknown> =>
     typeof v === "object" && v !== null;
+  if (!object(s)) throw new Error("저장 데이터가 올바르지 않습니다.");
+  const materialIds = new Set([lesson.id]);
+  const materialDates = new Set<string>();
+  const scheduledDates = new Map<string, string>();
+  if (s.lessons !== undefined) {
+    if (!Array.isArray(s.lessons) || s.lessons.length > 1000)
+      throw new Error("학습 자료 목록이 올바르지 않습니다.");
+    for (const item of s.lessons) {
+      const material = parseLesson(item, "저장된 자료", true);
+      if (materialIds.has(material.id) || materialDates.has(material.date!))
+        throw new Error("저장된 자료의 ID 또는 날짜가 중복됩니다.");
+      materialIds.add(material.id);
+      materialDates.add(material.date!);
+      scheduledDates.set(material.id, material.date!);
+    }
+  }
   const answers = (v: unknown) =>
     object(v) && questions.every((q) => typeof v[q.id] === "string");
   const evaluation = (v: unknown) =>
@@ -252,8 +358,11 @@ export function parseState(raw: string | null): LearningState {
   const record = (v: unknown) =>
     object(v) &&
     typeof v.id === "string" &&
-    v.lessonId === lesson.id &&
-    typeof v.date === "string" &&
+    typeof v.lessonId === "string" &&
+    materialIds.has(v.lessonId) &&
+    validDate(v.date) &&
+    (!scheduledDates.has(v.lessonId) ||
+      scheduledDates.get(v.lessonId) === v.date) &&
     typeof v.notes === "string" &&
     (v.minutes === null ||
       (typeof v.minutes === "number" &&
@@ -265,6 +374,11 @@ export function parseState(raw: string | null): LearningState {
     v.attempts.every(attempt);
   const draft = (v: unknown) =>
     object(v) &&
+    (v.lessonId === undefined ||
+      (typeof v.lessonId === "string" && materialIds.has(v.lessonId))) &&
+    (typeof v.lessonId !== "string" ||
+      !scheduledDates.has(v.lessonId) ||
+      scheduledDates.get(v.lessonId) === v.date) &&
     answers(v.answers) &&
     ["date", "minutes", "notes", "savedAt"].every(
       (k) => typeof v[k] === "string",

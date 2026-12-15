@@ -1,7 +1,7 @@
 "use client";
 import { useState } from "react";
 import {
-  questions,
+  getLesson,
   type StudyRecord,
   type LearningState,
   type Evaluation,
@@ -23,6 +23,7 @@ export function AttemptHistory({
   save: (s: LearningState) => Promise<void>;
   editable?: boolean;
 }) {
+  const questions = getLesson(state, record.lessonId).questions;
   const [message, setMessage] = useState("");
   async function evaluate(
     e: React.FormEvent<HTMLFormElement>,
